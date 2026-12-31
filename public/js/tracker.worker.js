@@ -1,6 +1,5 @@
-// Hand tracking off the main thread. In: { bitmap, region, t }, where region is the part of
-// the camera picture (as fractions) shown in bitmap. Out: { t, ms, hands } with hands as
-// arrays of 21 { x, y } points, normalized to the whole camera picture.
+// Hand tracking off the main thread. In: { bitmap, t }. Out: { hands }, arrays of
+// 21 { x, y } points as fractions of the camera picture.
 
 import { FilesetResolver, HandLandmarker } from '/vendor/tasks-vision/vision_bundle.mjs';
 
@@ -26,14 +25,13 @@ const load = async () => {
   postMessage({ ready: self.name });
 };
 
-onmessage = ({ data: { bitmap, region, t } }) => {
-  const started = performance.now();
+onmessage = ({ data: { bitmap, t } }) => {
   let hands = [];
   try {
-    hands = landmarker.detectForVideo(bitmap, t).landmarks.map((points) => points.map(({ x, y }) => ({ x: region.x + x * region.width, y: region.y + y * region.height })));
+    hands = landmarker.detectForVideo(bitmap, t).landmarks;
   } finally {
     bitmap.close();
-    postMessage({ t, ms: performance.now() - started, hands });
+    postMessage({ hands });
   }
 };
 

@@ -41,20 +41,17 @@ class Hand {
     this.pinchFilter = new PointFilter(4, 0.02);
     this.t = t - 33;
     this.update(points, t);
-    this.rawBefore = this.rawEarlier = this.raw;
-    this.tEarlier = this.tBefore;
+    this.rawBefore = this.raw;
   }
 
   update(points, t) {
     const dt = Math.max(t - this.t, 1) / 1000;
-    this.tEarlier = this.tBefore;
     this.tBefore = this.t;
     this.t = t;
     this.seen = true;
     this.points = points;
     this.palm = mean([points[0], points[5], points[17]]);
     // Raw tips drive pluck detection (no filter lag); smoothed tips are for drawing.
-    this.rawEarlier = this.rawBefore;
     this.rawBefore = this.raw;
     this.raw = TIPS.map((i) => points[i]);
     this.tips = this.raw.map((p, i) => this.filters[i].next(p, dt));

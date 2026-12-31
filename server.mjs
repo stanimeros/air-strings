@@ -1,15 +1,13 @@
-// Tiny local server: static files, the MediaPipe runtime from node_modules, and
-// PUT /recordings/<file> so takes are saved to disk without download dialogs.
+// Tiny local server: static files, and the MediaPipe runtime from node_modules.
 
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 const here = import.meta.dirname;
 const port = Number(process.env.PORT) || 5177;
-const recordings = process.env.RECORDINGS || join(here, 'recordings');
 const origin = `http://localhost:${port}`;
 
 const TYPES = {
@@ -29,14 +27,6 @@ const HEADERS = {
     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:",
 };
 
-const save = async (request, response, name) => {
-  if (request.headers.origin !== origin || !/^[\w-]+\.(mp4|webm|json)$/.test(name)) return response.writeHead(403).end();
-  await mkdir(recordings, { recursive: true });
-  const path = join(recordings, name);
-  await pipeline(request, createWriteStream(path));
-  response.end(path);
-};
-
 const serve = async (response, pathname) => {
   const path = normalize(pathname === '/' ? '/index.html' : pathname);
   const vendor = '/vendor/tasks-vision/';
@@ -52,8 +42,7 @@ const serve = async (response, pathname) => {
 createServer(async (request, response) => {
   try {
     const pathname = decodeURIComponent(new URL(request.url, origin).pathname);
-    if (request.method === 'PUT' && pathname.startsWith('/recordings/')) await save(request, response, pathname.slice(12));
-    else await serve(response, pathname);
+    await serve(response, pathname);
   } catch (error) {
     if (!response.headersSent) response.writeHead(500);
     response.end();

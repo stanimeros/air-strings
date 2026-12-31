@@ -22,21 +22,3 @@ export const pinchingHand = ({ x, y }, size = 120) => {
   for (const tip of [4, 8, 12]) points[tip] = { x, y };
   return points;
 };
-
-// Fingertip path that plucks a string downwards and comes back around its outer end,
-// starting and ending at `rest`. Returns one position per camera frame.
-export const pluckPath = (string, rest, { frames = 40, flick = 3, jitter = () => 0 } = {}) => {
-  const x = (string.ax + string.bx) / 2;
-  const y = (string.ay + string.by) / 2;
-  const above = { x, y: y - 60 };
-  const below = { x, y: y + 60 };
-  const path = [];
-  const move = (from, to, n) => {
-    for (let i = 1; i <= n; i++) path.push({ x: from.x + ((to.x - from.x) * i) / n + jitter(), y: from.y + ((to.y - from.y) * i) / n + jitter() });
-  };
-  const slow = Math.floor((frames - flick) / 2);
-  move(rest, above, slow);
-  move(above, below, flick);
-  move(below, rest, frames - flick - slow);
-  return path;
-};

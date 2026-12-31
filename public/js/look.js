@@ -59,7 +59,7 @@ const labelPicture = (midi, size) => {
 
 export class Look {
   constructor(stage) {
-    Object.assign(this, { stage, sparks: [], trails: new Map(), hands: [], vibrations: new Map(), labels: true, highlight: true, last: 0 });
+    Object.assign(this, { stage, sparks: [], trails: new Map(), hands: [], vibrations: new Map(), last: 0 });
   }
 
   // --- what just happened ------------------------------------------------------------
@@ -112,17 +112,16 @@ export class Look {
     const dt = Math.min(0.05, (t - this.last) / 1000);
     this.last = t;
     const labels = [];
-    for (const string of instrument.strings) this.string(string, instrument, t, labels);
+    for (const string of instrument.strings) this.string(string, t, labels);
     if (instrument.drawing) this.drawing(instrument.drawing, t, labels);
-    else if (!instrument.songReady) this.drawPinches(t);
+    else this.drawPinches(t);
     this.drawTrails(t);
     this.drawSparks(dt);
     this.stage.render(labels, DIM);
   }
 
-  string(string, { nextString }, t, labels) {
+  string(string, t, labels) {
     const age = t - string.bornAt;
-    if (age < 0) return;
     const color = colorOf(string.midi);
     const grow = ease(age / 450);
     const { ax, ay } = string;
@@ -131,11 +130,10 @@ export class Look {
     const vibration = this.vibrations.get(string.id);
     const since = vibration ? (t - vibration.t) / 1000 : 99;
     const energy = vibration ? vibration.a * Math.exp(-since / 0.75) : 0;
-    const wanted = this.highlight && string === nextString ? 0.5 + 0.5 * Math.sin(t / 260) : 0;
     const flash = vibration ? Math.exp(-since / 0.12) * vibration.velocity : 0;
 
     // Rest state: a thin bright line in a soft halo.
-    const gain = 0.8 + 0.7 * energy + 0.7 * wanted + 0.7 * flash;
+    const gain = 0.8 + 0.7 * energy + 0.7 * flash;
     const exposures = energy > 0.012 ? EXPOSURES : 1;
     for (let i = 0; i < exposures; i++) {
       const shape = this.shape({ ax, ay, bx, by }, vibration, energy, since - (i / exposures) * 0.022);
@@ -145,9 +143,9 @@ export class Look {
     this.pulses({ ax, ay, bx, by }, color, vibration, since, energy);
     for (const [x, y] of [[ax, ay], [bx, by]]) {
       this.stage.dot(x, y, 11, mix(color, WHITE, 0.7), 1.3 + 0.6 * energy, 4);
-      this.stage.dot(x, y, 38, color, 0.28 + 0.3 * energy + 0.35 * wanted, 5);
+      this.stage.dot(x, y, 38, color, 0.28 + 0.3 * energy, 5);
     }
-    if (this.labels) labels.push(this.label(string.midi, 46, ax + 14, ay - 14, 0.86 * grow));
+    labels.push(this.label(string.midi, 46, ax + 14, ay - 14, 0.86 * grow));
   }
 
   // The string's shape: a plucked string is a triangle, i.e. a sum of harmonics that ring out.
