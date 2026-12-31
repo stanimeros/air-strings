@@ -4,10 +4,11 @@
 export const TIPS = [4, 8, 12, 16, 20];
 
 const KEEP_LOST_MS = 400; // a hand may vanish this long (blur, overlap) and still be the same hand
-const PINCH_ON = 0.38; // thumb-index distance / hand size
-const PINCH_ON_MIDDLE = 0.5; // thumb-middle: often half hidden, so less strict
+const PINCH_ON = 0.36; // thumb-index distance / hand size
+const PINCH_ON_MIDDLE = 0.42; // thumb-middle: often half hidden, so less strict
 const PINCH_OFF = 0.5;
-const LET_GO_FRAMES = 3; // thumb and index open for this long, or all three fingers at once, so one mistracked finger never drops a string
+const LET_GO_FRAMES = 4; // thumb and index must stay open this long, so a mistracked picture never drops a string
+const LET_GO_ALL_FRAMES = 2; // enough when the middle finger is open too
 
 // Pointing: the index fingertip far from the other three, which are close to each other.
 // Measured in 3D: pointing hands reach 1.1 and 6 times the spread, open hands 0.6 and under 2.
@@ -55,7 +56,7 @@ class Hand {
   constructor(points, t) {
     this.id = nextId++;
     this.since = t;
-    Object.assign(this, { pinch: false, openFrames: 0, pointing: false, pointedAt: -Infinity });
+    Object.assign(this, { pinch: false, pinchSince: t, openFrames: 0, openSince: t, pointing: false, pointedAt: -Infinity });
     this.filters = TIPS.map(() => new PointFilter());
     this.pinchFilter = new PointFilter(4, 0.02);
     this.t = t - 33;
@@ -85,7 +86,9 @@ class Hand {
 
     this.pinchGap = gaps[0];
     this.openFrames = gaps[0] > PINCH_OFF ? this.openFrames + 1 : 0;
-    this.pinch = this.pinch ? this.openFrames < LET_GO_FRAMES && Math.min(...gaps) < PINCH_OFF : !pointing && gaps[0] < PINCH_ON && gaps[1] < PINCH_ON_MIDDLE;
+    const before = this.pinch;
+    this.pinch = before ? this.openFrames < (gaps[1] > PINCH_OFF ? LET_GO_ALL_FRAMES : LET_GO_FRAMES) : !pointing && gaps[0] < PINCH_ON && gaps[1] < PINCH_ON_MIDDLE;
+    if (this.pinch !== before) this[this.pinch ? 'pinchSince' : 'openSince'] = t;
     this.tightSince = Math.max(...gaps) < PINCH_TIGHT ? (this.tightSince ?? t) : null;
     this.pinchPoint = this.pinchFilter.next(mean([points[4], points[8], points[12]]), dt);
   }

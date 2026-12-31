@@ -6,8 +6,11 @@ import { midiForLength } from './notes.js';
 const LOST_GAP_MS = 220; // after a longer tracking gap the first step is not trusted
 const AFTER_DRAW_MS = 500; // fingers opening after a drawing must not pluck
 const RELEASE_REWIND_MS = 100; // opening fingers drag the ends, so use where they were before
-const TOGETHER = 0.11; // distance between two pinches that start a string, of the stage width
-const FIRM_PINCH_MS = 350;
+const TOGETHER = 0.24; // a string starts between two pinches this close, of the stage width
+const MET_MS = 400; // or that were, this short ago: hands pull apart fast
+const SURE_MS = 60; // a pinch, or a hand letting go, counts after this long
+const SHORTEST = 0.09;
+const PULLED = 0.04; // two pinches that only touched and let go are no string: it has to grow this much
 const HELD_STILL_MS = 300; // hands that rest this long mean the note on screen: it gets harder to change
 const HELD_STILL = 0.012; // resting: moving less than this, of the stage width
 const OPENING = 0.05; // thumb and index this much further apart than before: letting go has begun
@@ -15,7 +18,6 @@ const HELD_PINCH_MS = 150; // fingers pinched this long are about to draw, not p
 const NEW_HAND_MS = 80; // a hand that just appeared did not cross anything
 const CLEAR = 10; // a finger trembling this close to a string it just played does not play it again
 const INDEX = 1;
-const FIRM_REACH = 0.35; // and how far apart the hands may be then; playing hands are further apart
 
 // Speeds are pixels per second for a hand of HAND_SIZE; smaller (more distant) hands need less.
 const HAND_SIZE = 215;
@@ -55,7 +57,7 @@ let nextId = 1;
 
 export class Instrument {
   constructor({ width, height }) {
-    Object.assign(this, { width, height, strings: [], drawing: null, mustOpen: false });
+    Object.assign(this, { width, height, strings: [], drawing: null, mustOpen: false, opened: new Set(), metAt: -Infinity, closest: Infinity });
     this.quietUntil = 0;
   }
 
@@ -95,6 +97,8 @@ export class Instrument {
     if (!this.drawing) return false;
     this.drawing = null;
     this.mustOpen = true;
+    this.opened.clear();
+    this.metAt = -Infinity;
     return true;
   }
 
@@ -111,8 +115,8 @@ export class Instrument {
     const [a, b] = hands;
     if (this.drawing) {
       const { trail, hands: owners } = this.drawing;
-      const lost = owners.some((hand) => !hands.includes(hand));
-      if (!lost && owners.every((hand) => hand.pinch)) {
+      if (owners.some((hand) => !hands.includes(hand))) return void this.cancelDrawing(); // a hand is gone: better no string than a wrong one
+      if (owners.every((hand) => hand.pinch)) {
         const [p, q] = owners.map((hand) => hand.pinchPoint);
         const before = trail.findLast((s) => s.t <= t - HELD_STILL_MS);
         const near = (s) => Math.hypot(s.ax - p.x, s.ay - p.y) < HELD_STILL * this.width && Math.hypot(s.bx - q.x, s.by - q.y) < HELD_STILL * this.width;
@@ -126,28 +130,36 @@ export class Instrument {
       this.finishDrawing(t, events);
       return;
     }
-    if (hands.some((hand) => hand.seen && !hand.pinch)) this.mustOpen = false;
-    if (this.mustOpen || hands.length < 2 || !a.pinch || !b.pinch) return;
+    if (this.mustOpen) {
+      // Each hand has to let go once before the next string, so one pull never leaves two.
+      for (const hand of hands) if (hand.seen && !hand.pinch && t - hand.openSince >= SURE_MS) this.opened.add(hand.id);
+      if (hands.length < 2 || !hands.every((hand) => this.opened.has(hand.id))) return;
+      this.mustOpen = false;
+    }
+    if (hands.length < 2 || !a.pinch || !b.pinch) {
+      this.closest = Infinity;
+      return;
+    }
     this.quietUntil = Math.max(this.quietUntil, t + 150);
     if (!a.seen || !b.seen) return;
     const p = a.pinchPoint;
     const q = b.pinchPoint;
-    // Normally the hands start together. If the camera missed that moment, two firm,
-    // level pinches held for a little while count as well.
     const apart = Math.hypot(p.x - q.x, p.y - q.y) / this.width;
-    const firm = [a, b].every((hand) => hand.tightSince !== null && t - hand.tightSince > FIRM_PINCH_MS);
-    if (apart > TOGETHER && !(firm && apart < FIRM_REACH && Math.abs(p.y - q.y) < 0.3 * Math.abs(p.x - q.x))) return;
-    this.drawing = { hands: [a, b], trail: [], since: t, midi: this.pitchFor(p, q), ax: p.x, ay: p.y, bx: q.x, by: q.y };
+    this.closest = Math.min(this.closest, apart);
+    if (apart < TOGETHER) this.metAt = t;
+    if (t - this.metAt > MET_MS || t - Math.max(a.pinchSince, b.pinchSince) < SURE_MS) return;
+    this.drawing = { hands: [a, b], trail: [], closest: this.closest, midi: this.pitchFor(p, q), ax: p.x, ay: p.y, bx: q.x, by: q.y };
   }
 
   finishDrawing(t, events) {
-    const { trail } = this.drawing;
-    this.drawing = null;
+    const { trail, closest } = this.drawing;
+    this.cancelDrawing();
     this.quietUntil = t + AFTER_DRAW_MS;
     // The string as it was before the fingers began to open.
     const closed = Math.min(...trail.filter((p) => p.t > t - 600).map((p) => p.open)) + OPENING;
     const end = trail.findLast((p) => p.t <= t - RELEASE_REWIND_MS && p.open <= closed) ?? trail[0];
-    if (!end || Math.hypot(end.bx - end.ax, end.by - end.ay) < this.width * 0.06) return;
+    const length = (p) => Math.hypot(p.bx - p.ax, p.by - p.ay) / this.width;
+    if (!end || length(end) < Math.max(SHORTEST, Math.min(closest, ...trail.map(length)) + PULLED)) return;
     events.push({ type: 'string', string: this.add(end, t) }); // with the note that was on screen
   }
 

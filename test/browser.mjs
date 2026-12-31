@@ -27,7 +27,7 @@ await page.waitForFunction(() => document.querySelector('#intro').hidden);
 const pull = (half, hand) => [hand({ x: 700 - half, y: 400 }), hand({ x: 700 + half, y: 400 })];
 const draw = [];
 for (let half = 40; half <= 200; half += 10) draw.push(pull(half, pinchingHand));
-for (let i = 0; i < 8; i++) draw.push(pull(200, pinchingHand));
+for (let i = 0; i < 12; i++) draw.push(pull(200, pinchingHand));
 for (let i = 0; i < 24; i++) draw.push(pull(230, openHand)); // let go and wait
 const pluck = [330, 330, 330, 330, 330, 330, 390, 450, 510].map((y) => [pointingHand({ x: 700, y })]);
 

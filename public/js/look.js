@@ -115,7 +115,7 @@ export class Look {
     const labels = [];
     for (const string of instrument.strings) this.string(string, t, labels);
     if (instrument.drawing) this.drawing(instrument.drawing, t, labels);
-    else this.drawGestures(t);
+    else this.drawGestures(t, !instrument.mustOpen);
     this.drawTrails(t);
     this.drawSparks(dt);
     this.stage.render(labels, DIM);
@@ -213,13 +213,13 @@ export class Look {
   }
 
   // A gesture that is recognized glows: a pinch, ready to pull, or a pointing finger, ready to play.
-  drawGestures(t) {
+  drawGestures(t, canDraw) {
     for (const { pinch, pointing, seen, pinchPoint, tips } of this.hands) {
       if (seen && pointing) {
         this.stage.dot(tips[1].x, tips[1].y, 18, WHITE, 1.8, 5);
         this.stage.dot(tips[1].x, tips[1].y, 64, [0.35, 0.8, 1], 0.7, 6);
       }
-      if (!pinch || !seen) continue;
+      if (!pinch || !seen || !canDraw) continue;
       this.stage.dot(pinchPoint.x, pinchPoint.y, 20, WHITE, 1.6, 5);
       this.stage.dot(pinchPoint.x, pinchPoint.y, 80, [1, 0.62, 0.3], 0.5 + 0.12 * Math.sin(t / 90), 6);
     }

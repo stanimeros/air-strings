@@ -157,7 +157,57 @@ test('a string can be dropped while it is pulled, and does not come back until t
   for (let i = 0; i < 5; i++) feed(...at(50));
   assert.equal(instrument.drawing, null);
   assert.equal(instrument.strings.length, 0);
-  for (let i = 0; i < 5; i++) feed(openHand({ x: 600, y: 400 }), openHand({ x: 800, y: 400 }));
+  for (let i = 0; i < 12; i++) feed(openHand({ x: 600, y: 400 }), openHand({ x: 800, y: 400 }));
   for (let i = 0; i < 5; i++) feed(...at(50));
   assert.ok(instrument.drawing);
+});
+
+test('one pull never leaves two strings, however unclear the letting go', () => {
+  const { instrument, feed } = rig();
+  const hands = (half, left, right = left) => feed(left({ x: 700 - half, y: 400 }), right({ x: 700 + half, y: 400 }));
+  for (let half = 40; half <= 180; half += 10) hands(half, pinchingHand);
+  for (let i = 0; i < 12; i++) hands(180, pinchingHand);
+  for (let i = 0; i < 6; i++) hands(180, openHand, pinchingHand); // one hand lets go first
+  for (let i = 0; i < 6; i++) hands(170, pinchingHand); // and closes again
+  for (let half = 170; half >= 50; half -= 10) hands(half, pinchingHand); // on the way back together
+  for (let half = 50; half <= 180; half += 10) hands(half, pinchingHand);
+  for (let i = 0; i < 12; i++) hands(180, openHand);
+  assert.equal(instrument.strings.length, 1);
+});
+
+test('one or two bad pictures do not end a pull; a hand that is gone leaves no string', () => {
+  const { instrument, feed, wait } = rig();
+  const hands = (half, shape = pinchingHand) => feed(shape({ x: 700 - half, y: 400 }), pinchingHand({ x: 700 + half, y: 400 }));
+  for (let half = 40; half <= 180; half += 10) hands(half);
+  hands(180, openHand);
+  hands(180);
+  assert.ok(instrument.drawing);
+  wait(600);
+  feed(pinchingHand({ x: 880, y: 400 }));
+  assert.deepEqual([instrument.drawing, instrument.strings.length], [null, 0]);
+});
+
+test('pinches far apart do not start a string', () => {
+  const { instrument, feed } = rig();
+  for (let i = 0; i < 40; i++) feed(pinchingHand({ x: 500, y: 400 }), pinchingHand({ x: 1000, y: 400 }));
+  assert.equal(instrument.drawing, null);
+});
+
+test('two pinches that touch and let go without a pull leave no string', () => {
+  const { instrument, feed } = rig();
+  for (let i = 0; i < 20; i++) feed(pinchingHand({ x: 600, y: 400 }), pinchingHand({ x: 800, y: 400 }));
+  for (let i = 0; i < 10; i++) feed(openHand({ x: 600, y: 400 }), openHand({ x: 800, y: 400 }));
+  assert.equal(instrument.strings.length, 0);
+});
+
+test('a fast pull counts, and the next string starts right after both hands let go', () => {
+  const { instrument, feed } = rig();
+  const hands = (half, shape, y) => feed(shape({ x: 700 - half, y }), shape({ x: 700 + half, y }));
+  for (const y of [300, 450, 600]) {
+    for (let i = 0; i < 2; i++) hands(60, pinchingHand, y);
+    for (const half of [110, 170, 220, 220, 220, 220, 220, 220, 220]) hands(half, pinchingHand, y);
+    for (let i = 0; i < 6; i++) hands(220, openHand, y);
+    for (const half of [180, 120, 60]) hands(half, openHand, y + 75);
+  }
+  assert.deepEqual(instrument.strings.map((s) => [Math.round(s.ay / 10), Math.round((s.bx - s.ax) / 20)]), [[30, 22], [45, 22], [60, 22]]);
 });

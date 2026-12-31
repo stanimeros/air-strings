@@ -4,6 +4,7 @@ import { Piano } from './audio.js';
 import { HandTracker } from './hands.js';
 import { Instrument } from './instrument.js';
 import { Look } from './look.js';
+import { noteName } from './notes.js';
 import { Stage } from './gl.js';
 
 const $ = (id) => document.getElementById(id);
@@ -33,7 +34,16 @@ const notice = (text, ms = 1800) => {
   noticeTimer = setTimeout(() => $('notice').classList.remove('on'), ms);
 };
 
-const remove = (string) => string && instrument.remove(string);
+const remove = (string) => {
+  if (!string) return;
+  instrument.remove(string);
+  notice(`Removed ${noteName(string.midi)}`);
+};
+
+const undo = () => {
+  if (instrument.cancelDrawing()) notice('Dropped');
+  else remove(instrument.strings.at(-1));
+};
 
 // --- camera ----------------------------------------------------------------------------
 
@@ -150,8 +160,10 @@ const onHands = (detections, t) => {
 // --- keys (by position, so any keyboard language works) -----------------------------------------
 
 const keys = {
-  KeyZ: () => instrument.cancelDrawing() || remove(instrument.strings.at(-1)),
-  Backspace: () => instrument.clear(),
+  KeyZ: undo,
+  Backspace: undo,
+  Space: undo,
+  KeyX: () => instrument.clear(),
   KeyC: nextCamera,
 };
 

@@ -17,11 +17,12 @@ Press **Start** and allow the camera. After the install it works offline.
 ## Playing
 
 - **Draw**: bring both hands together, pinch thumb, index and middle finger of each, pull apart, let go.
-  The note is shown while you pull: longer is lower, from A6 down to A4. Every semitone is the same distance.
+  The note is shown while you pull: longer is lower, from G6 down to A4. Every semitone is the same distance.
   Rest a moment and the note holds. A pinch that is seen glows.
 - **Play**: touch the strings. Every finger that crosses one plays it, up or down, and faster is louder.
 - **Play with one finger**: curl the other fingers in and point. Only the index finger plays, and its tip lights up.
-- **Remove**: `Z` the string you are pulling or the last one, `Backspace` all of them, or click one.
+- **Remove**: `Space`, `Backspace` or `Z` the string you are pulling or the last one, `X` all of them, or click one.
+  Open both hands before you pull the next string.
 
 `C` switches the camera. The key bar disappears when the mouse rests.
 

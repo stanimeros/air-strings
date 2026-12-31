@@ -10,11 +10,11 @@ export const midiOf = (name) => {
 };
 
 export const LOWEST = midiOf('A4');
-export const HIGHEST = midiOf('A6');
+export const HIGHEST = midiOf('G6');
 
 // String length -> pitch. Longer is lower, and every semitone is the same distance, so the
 // short high strings are as easy to hit as the long low ones. Fractions of the stage width.
-const SHORTEST = 0.07;
+const SHORTEST = 0.099;
 const STEP = 0.0145;
 const STICK = 0.7; // a note stays until the length is this many steps away, so it does not flicker
 const HELD_STICK = 1.8; // the same once the hands have rested on it
