@@ -22,6 +22,18 @@ Press **Start** and allow the camera. After the install it works offline.
   One stroke plays one string, so following through onto the next is silent.
 - **Remove**: `Z` the last string, `Backspace` all of them, or click one.
 
+### Setup
+
+Name the strings you need in the link, top to bottom for each side (`s` is a sharp):
+
+```
+http://localhost:5177/?left=E6,Ds6,Cs6,A5&right=E5,Ds5,Cs5,Gs5
+```
+
+A faint line shows where the next string goes, the left column first. Pinch with both hands, pull apart, and it locks
+into place with the right note. Keep pinching, close and open your hands again for the next one. Plucks sound once all
+strings are up.
+
 `C` switches the camera. The key bar disappears when the mouse rests.
 
 Light from the front helps the tracking most.

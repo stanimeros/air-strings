@@ -4,16 +4,29 @@ import { Piano } from './audio.js';
 import { HandTracker } from './hands.js';
 import { Instrument } from './instrument.js';
 import { Look } from './look.js';
+import { slotsFor } from './notes.js';
 import { Stage } from './gl.js';
 
 const $ = (id) => document.getElementById(id);
+const problem = (text) => ($('problem').textContent = text);
 const [WIDTH, HEIGHT] = [1920, 1080];
 const TRACK_SIZE = 640; // longer side of the picture handed to the tracker
 const BUILT_IN = /facetime|macbook|built-in|integrated/i;
 
 const stage = new Stage($('stage'));
 const look = new Look(stage);
-const instrument = new Instrument({ width: WIDTH, height: HEIGHT });
+
+// ?left=E6,Ds6&right=E5,Ds5 asks for these strings, one after the other.
+const setup = () => {
+  const query = new URLSearchParams(location.search);
+  try {
+    return slotsFor(query.get('left'), query.get('right')).map(({ midi, y, a, b }) => ({ midi, ax: a * WIDTH, ay: y * HEIGHT, bx: b * WIDTH, by: y * HEIGHT }));
+  } catch (error) {
+    problem(error.message);
+    return [];
+  }
+};
+const instrument = new Instrument({ width: WIDTH, height: HEIGHT, slots: setup() });
 const tracker = new HandTracker(WIDTH);
 const video = Object.assign(document.createElement('video'), { muted: true, playsInline: true });
 
@@ -178,10 +191,6 @@ addEventListener('mousemove', () => {
 });
 
 // --- start ------------------------------------------------------------------------------------------
-
-const problem = (text) => {
-  $('problem').textContent = text;
-};
 
 const readyToStart = () => {
   $('start').textContent = 'Start';

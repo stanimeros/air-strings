@@ -6,8 +6,8 @@ import { FPS, openHand, pinchingHand } from './fake-hands.js';
 
 const STEP = 1000 / FPS;
 
-const rig = () => {
-  const stage = { width: 1920, height: 1080 };
+const rig = (options) => {
+  const stage = { width: 1920, height: 1080, ...options };
   const instrument = new Instrument(stage);
   const tracker = new HandTracker(stage.width);
   let t = 1000;
@@ -109,4 +109,36 @@ test('one stroke plays one string, the first on its way, even when it follows th
   for (let i = 0; i < 6; i++) events.push(...feed(openHand({ x: 700, y: 330 }, 60)));
   for (let y = 330; y <= 660; y += 55) events.push(...feed(openHand({ x: 700, y }, 60)));
   assert.deepEqual(only(events, 'pluck').map((e) => [e.string.ay, e.finger]), [[400, 1]]);
+});
+
+test('a setup: opening and closing pinched hands locks each string in its place, in order', () => {
+  const slots = [{ midi: 88, ay: 216 }, { midi: 87, ay: 362 }, { midi: 76, ay: 216, x: 1200 }].map(({ midi, ay, x = 450 }) => ({ midi, ax: x, ay, bx: x + 300, by: ay }));
+  const { instrument, feed } = rig({ slots });
+  const events = [];
+  const hands = (slot, half, off = 0) => {
+    const x = (slot.ax + slot.bx) / 2 + off;
+    events.push(...feed(pinchingHand({ x: x - half, y: slot.ay + 25 }), pinchingHand({ x: x + half, y: slot.ay + 25 })));
+  };
+  for (const slot of slots) {
+    for (let i = 0; i < 8; i++) hands(slot, 50); // closed, still pinching
+    for (let half = 50; half <= 170; half += 10) hands(slot, half);
+    for (let i = 0; i < 20; i++) hands(slot, 170); // held open: no second string
+    for (let half = 170; half >= 50; half -= 20) hands(slot, half);
+  }
+  assert.deepEqual(only(events, 'string').map(({ string: s }) => [s.midi, s.ax, s.ay]), slots.map((s) => [s.midi, s.ax, s.ay]));
+  assert.equal(only(events, 'pluck').length, 0);
+  assert.equal(instrument.nextSlot, undefined);
+  for (let half = 50; half <= 200; half += 10) hands(slots[0], half);
+  assert.equal(instrument.strings.length, 3); // finished: no more strings by accident
+  instrument.remove(instrument.strings[1]);
+  assert.equal(instrument.nextSlot, slots[1]); // a removed one is asked for again
+});
+
+test('a setup string let go somewhere else still finds its place', () => {
+  const slot = { midi: 88, ax: 450, ay: 216, bx: 750, by: 216 };
+  const { instrument, feed } = rig({ slots: [slot] });
+  for (let half = 40; half <= 180; half += 10) feed(pinchingHand({ x: 1300 - half, y: 700 }), pinchingHand({ x: 1300 + half, y: 700 }));
+  assert.equal(instrument.strings.length, 0);
+  for (let i = 0; i < 4; i++) feed(openHand({ x: 1100, y: 700 }), openHand({ x: 1500, y: 700 }));
+  assert.deepEqual(instrument.strings.map((s) => [s.ax, s.ay]), [[450, 216]]);
 });
