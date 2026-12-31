@@ -1,12 +1,19 @@
 // Turns raw per-frame detections into hands with a stable identity, smoothed
-// fingertips and a pinch state. Pure logic, coordinates are stage pixels.
+// fingertips and two gestures: pinching (drawing) and pointing (playing with one finger). Pure logic, coordinates are stage pixels.
 
 export const TIPS = [4, 8, 12, 16, 20];
 
 const KEEP_LOST_MS = 400; // a hand may vanish this long (blur, overlap) and still be the same hand
 const PINCH_ON = 0.38; // thumb-index distance / hand size
 const PINCH_ON_MIDDLE = 0.5; // thumb-middle: often half hidden, so less strict
-const PINCH_OFF = 0.52;
+const PINCH_OFF = 0.5;
+const LET_GO_FRAMES = 3; // thumb and index open for this long, or all three fingers at once, so one mistracked finger never drops a string
+
+// Pointing: the index fingertip far from the other three, which are close to each other.
+// Measured in 3D: pointing hands reach 1.1 and 6 times the spread, open hands 0.6 and under 2.
+const POINT_ON = [0.65, 2.2];
+const POINT_OFF = [0.58, 2]; // still more than an open hand, or the mode would stick
+const POINT_HOLD_MS = 200; // a flick bends the finger for a moment
 const PINCH_TIGHT = 0.3; // clearly deliberate
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -14,6 +21,17 @@ const mean = (points) => ({
   x: points.reduce((sum, p) => sum + p.x, 0) / points.length,
   y: points.reduce((sum, p) => sum + p.y, 0) / points.length,
 });
+
+// Distance of the index fingertip from the middle, ring and little one, and how spread those are.
+const pointingShape = (points) => {
+  const p = points.map(({ x, y, world }) => world ?? { x, y, z: 0 });
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  const rest = [p[12], p[16], p[20]];
+  const middle = { ...mean(rest), z: (p[12].z + p[16].z + p[20].z) / 3 };
+  const size = Math.max(d(p[0], p[9]), 1.5 * d(p[5], p[17]));
+  const reach = d(p[8], middle) / size;
+  return [reach, (reach * size) / Math.max(1e-6, ...rest.map((tip) => d(tip, middle)))];
+};
 
 // One Euro filter for a 2D point: steady when slow, immediate when fast.
 class PointFilter {
@@ -37,7 +55,7 @@ class Hand {
   constructor(points, t) {
     this.id = nextId++;
     this.since = t;
-    this.pinch = false;
+    Object.assign(this, { pinch: false, openFrames: 0, pointing: false, pointedAt: -Infinity });
     this.filters = TIPS.map(() => new PointFilter());
     this.pinchFilter = new PointFilter(4, 0.02);
     this.t = t - 33;
@@ -60,11 +78,14 @@ class Hand {
     const size = Math.max(dist(points[0], points[9]), 1.5 * dist(points[5], points[17]));
     this.size = size;
     const gaps = [dist(points[4], points[8]) / size, dist(points[4], points[12]) / size];
-    // Three fingers must meet to start, but it takes both gaps opening to let go,
-    // so one mistracked finger never drops the string.
-    const pinch = this.pinch ? Math.min(...gaps) < PINCH_OFF : gaps[0] < PINCH_ON && gaps[1] < PINCH_ON_MIDDLE;
-    if (pinch && !this.pinch) this.pinchSince = t;
-    this.pinch = pinch;
+    const shape = pointingShape(points);
+    if (shape.every((v, i) => v > (this.pointing ? POINT_OFF : POINT_ON)[i])) this.pointedAt = t;
+    const pointing = t - this.pointedAt < (this.pointing ? POINT_HOLD_MS : 1);
+    this.pointing = pointing;
+
+    this.pinchGap = gaps[0];
+    this.openFrames = gaps[0] > PINCH_OFF ? this.openFrames + 1 : 0;
+    this.pinch = this.pinch ? this.openFrames < LET_GO_FRAMES && Math.min(...gaps) < PINCH_OFF : !pointing && gaps[0] < PINCH_ON && gaps[1] < PINCH_ON_MIDDLE;
     this.tightSince = Math.max(...gaps) < PINCH_TIGHT ? (this.tightSince ?? t) : null;
     this.pinchPoint = this.pinchFilter.next(mean([points[4], points[8], points[12]]), dt);
   }

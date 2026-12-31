@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HandTracker } from '../public/js/hands.js';
 import { crossing, Instrument } from '../public/js/instrument.js';
-import { FPS, openHand, pinchingHand } from './fake-hands.js';
+import { lengthForMidi } from '../public/js/notes.js';
+import { FPS, openHand, pinchingHand, pointingHand } from './fake-hands.js';
 
 const STEP = 1000 / FPS;
 
@@ -32,48 +33,50 @@ test('a very fast pluck that jumps across the string in one frame still sounds, 
   const { instrument, feed } = rig();
   instrument.add(line, 0);
   const events = [];
-  for (let i = 0; i < 6; i++) events.push(...feed(openHand({ x: 700, y: 200 })));
-  for (let i = 0; i < 6; i++) events.push(...feed(openHand({ x: 700, y: 620 }, 60)));
+  for (let i = 0; i < 6; i++) events.push(...feed(pointingHand({ x: 700, y: 200 })));
+  for (let i = 0; i < 6; i++) events.push(...feed(pointingHand({ x: 700, y: 620 }, 60)));
   assert.equal(only(events, 'pluck').length, 1);
   assert.ok(events[0].velocity > 0.9);
 });
 
-test('faster is louder; drifting slowly over a string is silent', () => {
+test('faster is louder; resting on a string is silent', () => {
   const play = (pixelsPerFrame) => {
     const { instrument, feed } = rig();
     instrument.add(line, 0);
     const events = [];
-    for (let i = 0; i < 6; i++) events.push(...feed(openHand({ x: 700, y: 370 })));
-    for (let y = 370; y < 440; y += pixelsPerFrame) events.push(...feed(openHand({ x: 700, y })));
+    for (let i = 0; i < 6; i++) events.push(...feed(pointingHand({ x: 700, y: 370 })));
+    for (let y = 370; y < 440; y += pixelsPerFrame) events.push(...feed(pointingHand({ x: 700, y })));
     return only(events, 'pluck');
   };
-  assert.equal(play(6).length, 0);
+  assert.equal(play(3).length, 0);
   assert.ok(play(60)[0].velocity > play(20)[0].velocity);
 });
 
-test('several fingers and the way back do not trigger again; a later pluck does', () => {
+test('up, down and up again all sound, as fast as the finger moves', () => {
   const { instrument, feed } = rig();
   instrument.add(line, 0);
   const events = [];
-  const go = (from, to, frames) => {
-    for (let i = 1; i <= frames; i++) events.push(...feed(openHand({ x: 700, y: from + ((to - from) * i) / frames }, 60)));
-  };
-  go(200, 200, 6);
-  go(200, 520, 5); // index first, the other fingers just behind it are already below
-  go(520, 200, 5); // straight back up
+  for (let i = 0; i < 6; i++) events.push(...feed(pointingHand({ x: 700, y: 350 })));
+  for (const y of [450, 350, 450, 350]) events.push(...feed(pointingHand({ x: 700, y })));
+  assert.deepEqual(only(events, 'pluck').map((e) => e.direction), [1, -1, 1, -1]);
+});
+
+test('a finger trembling on a string sounds once', () => {
+  const { instrument, feed } = rig();
+  instrument.add(line, 0);
+  const events = [];
+  for (let i = 0; i < 6; i++) events.push(...feed(pointingHand({ x: 700, y: 390 })));
+  for (let i = 0; i < 20; i++) events.push(...feed(pointingHand({ x: 700, y: 400 + (i % 2 ? -7 : 7) })));
   assert.equal(only(events, 'pluck').length, 1);
-  go(200, 200, 15);
-  go(200, 520, 5);
-  assert.equal(only(events, 'pluck').length, 2);
 });
 
 test('a hand that appears, or returns after a gap on the other side, does not pluck', () => {
   const { instrument, feed, wait } = rig();
   instrument.add(line, 0);
-  const events = [...feed(openHand({ x: 700, y: 390 })), ...feed(openHand({ x: 700, y: 440 }))];
-  for (let i = 0; i < 6; i++) events.push(...feed(openHand({ x: 700, y: 440 })));
+  const events = [...feed(pointingHand({ x: 700, y: 390 })), ...feed(pointingHand({ x: 700, y: 440 }))];
+  for (let i = 0; i < 6; i++) events.push(...feed(pointingHand({ x: 700, y: 440 })));
   wait(300);
-  events.push(...feed(openHand({ x: 700, y: 300 })));
+  events.push(...feed(pointingHand({ x: 700, y: 300 })));
   assert.deepEqual(events, []);
 });
 
@@ -102,29 +105,59 @@ test('drawing survives a hand that disappears for a moment', () => {
   assert.equal(instrument.strings.length, 0);
 });
 
-test('one stroke plays one string, the first on its way, even when it follows through', () => {
+test('one sweep plays every string on its way', () => {
   const { instrument, feed } = rig();
   for (const y of [400, 500, 600]) instrument.add({ ...line, ay: y, by: y }, 0);
   const events = [];
-  for (let i = 0; i < 6; i++) events.push(...feed(openHand({ x: 700, y: 330 }, 60)));
-  for (let y = 330; y <= 660; y += 55) events.push(...feed(openHand({ x: 700, y }, 60)));
-  assert.deepEqual(only(events, 'pluck').map((e) => [e.string.ay, e.finger]), [[400, 1]]);
+  for (let i = 0; i < 6; i++) events.push(...feed(pointingHand({ x: 700, y: 330 })));
+  for (const y of [450, 550, 650]) events.push(...feed(pointingHand({ x: 700, y })));
+  assert.deepEqual(only(events, 'pluck').map((e) => e.string.ay), [400, 500, 600]);
 });
 
-test('a relaxed thumb near the index finger does not silence the hand; a real pinch does', () => {
-  const play = (gap) => {
+test('an open hand plays with every finger, a pointing one with the index only, a pinching one not at all', () => {
+  const play = (shape) => {
     const { instrument, feed } = rig();
     instrument.add(line, 0);
     const events = [];
-    const hand = (y) => {
-      const points = pinchingHand({ x: 700, y });
-      points[4] = { x: 700 - gap, y };
+    for (let i = 0; i < 8; i++) events.push(...feed(shape({ x: 700, y: 438 }, 240)));
+    for (let y = 438; y >= 90; y -= 10) events.push(...feed(shape({ x: 700, y }, 240))); // the whole hand moves up through the string
+    return only(events, 'pluck').map((e) => e.finger);
+  };
+  assert.deepEqual(play(openHand), [2, 1, 3, 4, 0]);
+  assert.deepEqual(play(pointingHand), [1]);
+  assert.deepEqual(play(pinchingHand), []);
+});
+
+test('letting go slowly keeps the note and place that were held', () => {
+  const { feed } = rig();
+  const events = [];
+  const pull = (half, gap = 0) => {
+    const hand = (x, away) => {
+      const points = pinchingHand({ x, y: 400 });
+      points[4] = { x: x + away * gap, y: 400 + gap };
       return points;
     };
-    for (let i = 0; i < 12; i++) events.push(...feed(hand(330)));
-    for (let y = 330; y <= 500; y += 40) events.push(...feed(hand(y)));
-    return only(events, 'pluck').length;
+    events.push(...feed(hand(700 - half, -1), hand(700 + half, 1)));
   };
-  assert.equal(play(45), 1);
-  assert.equal(play(0), 0);
+  const held = (lengthForMidi(84) * 1920) / 2;
+  for (let half = 40; half <= held; half += 10) pull(half);
+  for (let i = 0; i < 30; i++) pull(held + 5 * Math.sin(i)); // a second of trembling
+  for (let i = 0; i < 25; i++) pull(held + i * 4, i * 5); // fingers open while the hands drift
+  const [{ string }] = only(events, 'string');
+  assert.equal(string.midi, 84);
+  assert.ok(Math.abs(string.bx - string.ax - 2 * held) < 40, `${string.bx - string.ax}`);
+});
+
+test('a string can be dropped while it is pulled, and does not come back until the hands open', () => {
+  const { instrument, feed } = rig();
+  const at = (half) => [pinchingHand({ x: 700 - half, y: 400 }), pinchingHand({ x: 700 + half, y: 400 })];
+  for (let half = 40; half <= 150; half += 10) feed(...at(half));
+  assert.ok(instrument.cancelDrawing());
+  for (let i = 0; i < 30; i++) feed(...at(100));
+  for (let i = 0; i < 5; i++) feed(...at(50));
+  assert.equal(instrument.drawing, null);
+  assert.equal(instrument.strings.length, 0);
+  for (let i = 0; i < 5; i++) feed(openHand({ x: 600, y: 400 }), openHand({ x: 800, y: 400 }));
+  for (let i = 0; i < 5; i++) feed(...at(50));
+  assert.ok(instrument.drawing);
 });

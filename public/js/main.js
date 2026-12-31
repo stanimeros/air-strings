@@ -119,7 +119,7 @@ const onTracker = ({ data }, delegate) => {
   }
   const [cropX, cropY] = stage.crop(stage.backAspect);
   const { width, height } = stage.canvas;
-  const toStage = ({ x, y }) => ({ x: ((0.5 - x) / cropX + 0.5) * width, y: ((y - 0.5) / cropY + 0.5) * height });
+  const toStage = ({ x, y, world }) => ({ world, x: ((0.5 - x) / cropX + 0.5) * width, y: ((y - 0.5) / cropY + 0.5) * height });
   stage.showVideo();
   onHands(data.hands.map((points) => points.map(toStage)), busy.t);
   busy = null;
@@ -150,7 +150,7 @@ const onHands = (detections, t) => {
 // --- keys (by position, so any keyboard language works) -----------------------------------------
 
 const keys = {
-  KeyZ: () => remove(instrument.strings.at(-1)),
+  KeyZ: () => instrument.cancelDrawing() || remove(instrument.strings.at(-1)),
   Backspace: () => instrument.clear(),
   KeyC: nextCamera,
 };

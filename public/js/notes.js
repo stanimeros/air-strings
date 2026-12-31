@@ -16,11 +16,12 @@ export const HIGHEST = midiOf('A6');
 // short high strings are as easy to hit as the long low ones. Fractions of the stage width.
 const SHORTEST = 0.07;
 const STEP = 0.0145;
-const STICK = 0.7; // a note holds until the length is this many steps away, so it does not flicker
+const STICK = 0.7; // a note stays until the length is this many steps away, so it does not flicker
+const HELD_STICK = 1.8; // the same once the hands have rested on it
 
-export const midiForLength = (fraction, current = null) => {
+export const midiForLength = (fraction, current = null, held = false) => {
   const exact = HIGHEST - (fraction - SHORTEST) / STEP;
-  if (current !== null && Math.abs(exact - current) < STICK) return current;
+  if (current !== null && Math.abs(exact - current) < (held ? HELD_STICK : STICK)) return current;
   return Math.min(HIGHEST, Math.max(LOWEST, Math.round(exact)));
 };
 

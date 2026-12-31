@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
-import { openHand, pinchingHand } from './fake-hands.js';
+import { openHand, pinchingHand, pointingHand } from './fake-hands.js';
 
 const port = 5190 + Math.floor(Math.random() * 400);
 const server = spawn(process.execPath, [join(import.meta.dirname, '../server.mjs')], { env: { ...process.env, PORT: port }, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -29,7 +29,7 @@ const draw = [];
 for (let half = 40; half <= 200; half += 10) draw.push(pull(half, pinchingHand));
 for (let i = 0; i < 8; i++) draw.push(pull(200, pinchingHand));
 for (let i = 0; i < 24; i++) draw.push(pull(230, openHand)); // let go and wait
-const pluck = [330, 330, 330, 330, 330, 330, 390, 450, 510].map((y) => [openHand({ x: 700, y })]);
+const pluck = [330, 330, 330, 330, 330, 330, 390, 450, 510].map((y) => [pointingHand({ x: 700, y })]);
 
 const play = (frames) =>
   page.evaluate(async (frames) => {
@@ -51,7 +51,9 @@ const play = (frames) =>
 await page.evaluate(() => {
   const { update } = airStrings.tracker;
   airStrings.tracker.update = function (hands, t) {
-    return hands.length ? update.call(this, hands, t) : this.hands;
+    if (hands.length) return update.call(this, hands, t);
+    for (const hand of this.hands) hand.seen = false;
+    return this.hands;
   };
 });
 const drawn = await play(draw);

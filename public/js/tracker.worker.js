@@ -1,5 +1,5 @@
-// Hand tracking off the main thread. In: { bitmap, t }. Out: { hands }, arrays of
-// 21 { x, y } points as fractions of the camera picture.
+// Hand tracking off the main thread. In: { bitmap, t }. Out: { hands }, arrays of 21 points:
+// x, y as fractions of the camera picture, and `world`, the same point of the hand in 3D.
 
 import { FilesetResolver, HandLandmarker } from '/vendor/tasks-vision/vision_bundle.mjs';
 
@@ -28,7 +28,8 @@ const load = async () => {
 onmessage = ({ data: { bitmap, t } }) => {
   let hands = [];
   try {
-    hands = landmarker.detectForVideo(bitmap, t).landmarks;
+    const { landmarks, worldLandmarks } = landmarker.detectForVideo(bitmap, t);
+    hands = landmarks.map((points, i) => points.map(({ x, y }, k) => ({ x, y, world: worldLandmarks[i][k] })));
   } finally {
     bitmap.close();
     postMessage({ hands });

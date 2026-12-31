@@ -96,6 +96,7 @@ export class Look {
     for (const hand of hands) {
       if (!hand.seen) continue;
       hand.tips.forEach((tip, finger) => {
+        if (hand.pointing && finger !== 1) return; // only the index finger plays
         const key = `${hand.id}/${finger}`;
         if (!this.trails.has(key)) this.trails.set(key, []);
         const trail = this.trails.get(key);
@@ -114,7 +115,7 @@ export class Look {
     const labels = [];
     for (const string of instrument.strings) this.string(string, t, labels);
     if (instrument.drawing) this.drawing(instrument.drawing, t, labels);
-    else this.drawPinches(t);
+    else this.drawGestures(t);
     this.drawTrails(t);
     this.drawSparks(dt);
     this.stage.render(labels, DIM);
@@ -211,9 +212,13 @@ export class Look {
     }
   }
 
-  // A pinch that is recognized glows, so it is clear when to pull.
-  drawPinches(t) {
-    for (const { pinch, seen, pinchPoint } of this.hands) {
+  // A gesture that is recognized glows: a pinch, ready to pull, or a pointing finger, ready to play.
+  drawGestures(t) {
+    for (const { pinch, pointing, seen, pinchPoint, tips } of this.hands) {
+      if (seen && pointing) {
+        this.stage.dot(tips[1].x, tips[1].y, 18, WHITE, 1.8, 5);
+        this.stage.dot(tips[1].x, tips[1].y, 64, [0.35, 0.8, 1], 0.7, 6);
+      }
       if (!pinch || !seen) continue;
       this.stage.dot(pinchPoint.x, pinchPoint.y, 20, WHITE, 1.6, 5);
       this.stage.dot(pinchPoint.x, pinchPoint.y, 80, [1, 0.62, 0.3], 0.5 + 0.12 * Math.sin(t / 90), 6);

@@ -4,33 +4,36 @@
 import { midiForLength } from './notes.js';
 
 const LOST_GAP_MS = 220; // after a longer tracking gap the first step is not trusted
-const HELD_PINCH_MS = 150; // a pinch held this long is a drawing gesture, not a flick
 const AFTER_DRAW_MS = 500; // fingers opening after a drawing must not pluck
-const STRING_COOLDOWN_MS = 180;
 const RELEASE_REWIND_MS = 100; // opening fingers drag the ends, so use where they were before
 const TOGETHER = 0.11; // distance between two pinches that start a string, of the stage width
 const FIRM_PINCH_MS = 350;
+const HELD_STILL_MS = 300; // hands that rest this long mean the note on screen: it gets harder to change
+const HELD_STILL = 0.012; // resting: moving less than this, of the stage width
+const OPENING = 0.05; // thumb and index this much further apart than before: letting go has begun
+const HELD_PINCH_MS = 150; // fingers pinched this long are about to draw, not play
+const NEW_HAND_MS = 80; // a hand that just appeared did not cross anything
+const CLEAR = 10; // a finger trembling this close to a string it just played does not play it again
+const INDEX = 1;
 const FIRM_REACH = 0.35; // and how far apart the hands may be then; playing hands are further apart
-const STROKE_MS = 400; // one stroke of a hand plays one string: following through to the next one is silent
-const PLUCKERS = [0, 1, 2]; // thumb, index and middle finger; the rest only brush strings by accident
 
 // Speeds are pixels per second for a hand of HAND_SIZE; smaller (more distant) hands need less.
 const HAND_SIZE = 215;
-const SLOWEST = 320;
+const SLOWEST = 150; // slower than this is a finger resting, not touching
 const MARGIN = 30;
-const RETURN_MS = 900; // a stroke back over the same string this soon is the finger travelling back
-const NEW_HAND_MS = 120; // a hand that just appeared cannot pluck yet
 
 const lerp = (a, b, k) => a + (b - a) * k;
 
-// Where the step from -> to crosses the string, or null. `k` is how far along the step, `speed` is measured across the string.
+// Distance from the string's line in pixels, with a sign for the side.
+const sideOf = ({ ax, ay, bx, by }, p) => ((bx - ax) * (p.y - ay) - (by - ay) * (p.x - ax)) / Math.hypot(bx - ax, by - ay);
+
+// Where the step from -> to crosses the string, or null. `speed` is measured across the string.
 export const crossing = (string, from, to, seconds, margin = 0) => {
   const dx = string.bx - string.ax;
   const dy = string.by - string.ay;
   const length = Math.hypot(dx, dy);
-  const side = (p) => (dx * (p.y - string.ay) - dy * (p.x - string.ax)) / length;
-  const before = side(from);
-  const after = side(to);
+  const before = sideOf(string, from);
+  const after = sideOf(string, to);
   if (before === 0 || before * after > 0) return null;
   const k = before / (before - after);
   const x = lerp(from.x, to.x, k);
@@ -40,20 +43,19 @@ export const crossing = (string, from, to, seconds, margin = 0) => {
   return {
     x,
     y,
-    k,
     at: Math.min(1, Math.max(0, along / length)),
     direction: Math.sign(after - before),
     speed: Math.abs(after - before) / seconds,
   };
 };
 
-export const loudness = (speed) => Math.min(1, 0.45 + 0.55 * Math.sqrt(Math.max(0, speed - 250) / 3200));
+export const loudness = (speed) => Math.min(1, 0.35 + 0.65 * Math.sqrt(Math.max(0, speed - 150) / 3200));
 
 let nextId = 1;
 
 export class Instrument {
   constructor({ width, height }) {
-    Object.assign(this, { width, height, strings: [], drawing: null });
+    Object.assign(this, { width, height, strings: [], drawing: null, mustOpen: false });
     this.quietUntil = 0;
   }
 
@@ -61,7 +63,7 @@ export class Instrument {
 
   add({ midi, ax, ay, bx, by }, t) {
     if (ax > bx) [ax, ay, bx, by] = [bx, by, ax, ay];
-    const string = { id: nextId++, midi, ax, ay, bx, by, bornAt: t, plucks: new Map(), pluckedAt: -Infinity };
+    const string = { id: nextId++, midi, ax, ay, bx, by, bornAt: t, touching: new Set() };
     this.strings.push(string);
     return string;
   }
@@ -72,7 +74,7 @@ export class Instrument {
 
   clear() {
     this.strings = [];
-    this.drawing = null;
+    this.cancelDrawing();
   }
 
   // The string whose line passes closest to a point, within `reach` pixels.
@@ -86,6 +88,14 @@ export class Instrument {
       if (d < reach) [best, reach] = [s, d];
     }
     return best;
+  }
+
+  // Drops the string between the hands. Returns whether there was one.
+  cancelDrawing() {
+    if (!this.drawing) return false;
+    this.drawing = null;
+    this.mustOpen = true;
+    return true;
   }
 
   // --- per frame ---------------------------------------------------------------
@@ -104,15 +114,20 @@ export class Instrument {
       const lost = owners.some((hand) => !hands.includes(hand));
       if (!lost && owners.every((hand) => hand.pinch)) {
         const [p, q] = owners.map((hand) => hand.pinchPoint);
-        const midi = this.pitchFor(p, q, this.drawing.midi);
+        const before = trail.findLast((s) => s.t <= t - HELD_STILL_MS);
+        const near = (s) => Math.hypot(s.ax - p.x, s.ay - p.y) < HELD_STILL * this.width && Math.hypot(s.bx - q.x, s.by - q.y) < HELD_STILL * this.width;
+        if (before && near(before)) this.drawing.held = true;
+        const midi = this.pitchFor(p, q, this.drawing.midi, this.drawing.held);
+        if (midi !== this.drawing.midi) this.drawing.held = false;
         Object.assign(this.drawing, { ax: p.x, ay: p.y, bx: q.x, by: q.y, midi });
-        trail.push({ t, ax: p.x, ay: p.y, bx: q.x, by: q.y, midi });
+        trail.push({ t, ax: p.x, ay: p.y, bx: q.x, by: q.y, midi, open: Math.max(...owners.map((hand) => hand.pinchGap)) });
         return;
       }
       this.finishDrawing(t, events);
       return;
     }
-    if (hands.length < 2 || !a.pinch || !b.pinch) return;
+    if (hands.some((hand) => hand.seen && !hand.pinch)) this.mustOpen = false;
+    if (this.mustOpen || hands.length < 2 || !a.pinch || !b.pinch) return;
     this.quietUntil = Math.max(this.quietUntil, t + 150);
     if (!a.seen || !b.seen) return;
     const p = a.pinchPoint;
@@ -129,38 +144,39 @@ export class Instrument {
     const { trail } = this.drawing;
     this.drawing = null;
     this.quietUntil = t + AFTER_DRAW_MS;
-    const end = trail.findLast((p) => p.t <= t - RELEASE_REWIND_MS) ?? trail[0];
+    // The string as it was before the fingers began to open.
+    const closed = Math.min(...trail.filter((p) => p.t > t - 600).map((p) => p.open)) + OPENING;
+    const end = trail.findLast((p) => p.t <= t - RELEASE_REWIND_MS && p.open <= closed) ?? trail[0];
     if (!end || Math.hypot(end.bx - end.ax, end.by - end.ay) < this.width * 0.06) return;
     events.push({ type: 'string', string: this.add(end, t) }); // with the note that was on screen
   }
 
-  pitchFor(p, q, current) {
-    return midiForLength(Math.hypot(q.x - p.x, q.y - p.y) / this.width, current);
+  pitchFor(p, q, current, held) {
+    return midiForLength(Math.hypot(q.x - p.x, q.y - p.y) / this.width, current, held);
   }
 
+  // Like real strings: every finger that crosses one plays it, in both directions, as often as it likes.
+  // Pointing with the index finger alone makes it the only one that plays.
   pluck(hand, t, events) {
-    if (!hand.seen || t < this.quietUntil || hand.t - hand.tBefore > LOST_GAP_MS || t - hand.since < NEW_HAND_MS) return;
-    // Only a clear pinch: a thumb resting near the index finger must not silence the hand.
+    if (!hand.seen || t < this.quietUntil || t - hand.since < NEW_HAND_MS || hand.t - hand.tBefore > LOST_GAP_MS) return;
     if (hand.tightSince !== null && t - hand.tightSince > HELD_PINCH_MS) return;
     const scale = Math.min(1.4, Math.max(0.7, hand.size / HAND_SIZE));
     const seconds = (hand.t - hand.tBefore) / 1000;
-    if (t - (hand.pluckedAt ?? -Infinity) < STROKE_MS) return;
-    let hit = null;
     for (const string of this.strings) {
-      if (t - string.pluckedAt < STRING_COOLDOWN_MS) continue;
-      const last = string.plucks.get(hand.id);
-      for (const finger of PLUCKERS) {
-        const c = crossing(string, hand.rawBefore[finger], hand.raw[finger], seconds, MARGIN);
-        if (!c || c.speed < scale * SLOWEST) continue;
-        if (last && last.direction !== c.direction && t - last.t < RETURN_MS) continue;
-        if (!hit || c.k < hit.k) hit = { ...c, finger, string }; // the first one on the way
-      }
+      let hit = null; // fingers that cross in the same picture make one sound
+      hand.raw.forEach((tip, finger) => {
+        const key = `${hand.id}/${finger}`;
+        if (string.touching.has(key)) {
+          if (Math.abs(sideOf(string, tip)) > CLEAR) string.touching.delete(key);
+          return;
+        }
+        if (hand.pointing && finger !== INDEX) return;
+        const c = crossing(string, hand.rawBefore[finger], tip, seconds, MARGIN);
+        if (!c || c.speed < scale * SLOWEST) return;
+        if (Math.abs(sideOf(string, tip)) <= CLEAR) string.touching.add(key);
+        if (!hit || c.speed > hit.speed) hit = { ...c, finger };
+      });
+      if (hit) events.push({ type: 'pluck', string, ...hit, midi: string.midi, velocity: loudness(hit.speed / scale), hand: hand.id });
     }
-    if (!hit) return;
-    const { string, direction, speed } = hit;
-    hand.pluckedAt = t;
-    string.plucks.set(hand.id, { t, direction });
-    string.pluckedAt = t;
-    events.push({ type: 'pluck', ...hit, midi: string.midi, velocity: loudness(speed / scale), hand: hand.id });
   }
 }
