@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HIGHEST, lengthForMidi, LOWEST, midiForLength, midiOf, noteName, notesFrom } from '../public/js/notes.js';
+import { HIGHEST, lengthForMidi, LOWEST, midiForLength, midiOf, noteName } from '../public/js/notes.js';
 
 test('note names round-trip', () => {
   assert.equal(midiOf('A4'), 69);
@@ -19,10 +19,4 @@ test('a shown note holds against a trembling hand', () => {
   assert.equal(midiForLength(between + 0.001, 80), 80);
   assert.equal(midiForLength(between - 0.001, 80), 80);
   assert.equal(midiForLength(lengthForMidi(82), 80), 82);
-});
-
-test('notes from a link', () => {
-  assert.deepEqual(notesFrom('E6,Ds6, C#6').map(noteName), ['E6', 'D#6', 'C#6']);
-  assert.deepEqual(notesFrom(null), []);
-  assert.throws(() => notesFrom('H6'), /not a note/);
 });

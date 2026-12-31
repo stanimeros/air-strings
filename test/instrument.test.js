@@ -6,8 +6,8 @@ import { FPS, openHand, pinchingHand } from './fake-hands.js';
 
 const STEP = 1000 / FPS;
 
-const rig = (options) => {
-  const stage = { width: 1920, height: 1080, ...options };
+const rig = () => {
+  const stage = { width: 1920, height: 1080 };
   const instrument = new Instrument(stage);
   const tracker = new HandTracker(stage.width);
   let t = 1000;
@@ -111,35 +111,20 @@ test('one stroke plays one string, the first on its way, even when it follows th
   assert.deepEqual(only(events, 'pluck').map((e) => [e.string.ay, e.finger]), [[400, 1]]);
 });
 
-test('a setup: strings stay where pinched hands stop or turn back, with the listed notes', () => {
-  const setup = [88, 87, 88, 76];
-  const { instrument, feed } = rig({ setup });
-  const events = [];
-  const hands = (x, y, half, hand = pinchingHand) => events.push(...feed(hand({ x: x - half, y }), hand({ x: x + half, y: y + 12 })));
-  const spots = [[430, 200, 150], [400, 330, 190], [470, 600, 170], [1300, 240, 260]];
-  let [x, y] = spots[0];
-  spots.forEach(([nx, ny, half], n) => {
-    for (let i = 1; i <= 16; i++) hands(x + ((nx - x) * i) / 16, y + ((ny - y) * i) / 16, 60);
-    [x, y] = [nx, ny];
-    for (let h = 60; h <= half; h += 10) hands(x, y, h);
-    if (n % 2) for (let i = 0; i < 25; i++) hands(x, y, half); // stop there, or turn back at once
-    for (let h = half; h >= 60; h -= 15) hands(x, y, h);
-  });
-  const placed = only(events, 'string').map(({ string }) => string);
-  assert.deepEqual(placed.map((s) => s.midi), setup);
-  placed.forEach((s, i) => assert.ok(Math.abs(s.bx - s.ax - spots[i][2] * 2) < 45 && Math.abs(s.ay - spots[i][1]) < 15, JSON.stringify(s)));
-  assert.equal(only(events, 'pluck').length, 0);
-  for (let h = 60; h <= 200; h += 10) hands(900, 800, h);
-  assert.equal(instrument.strings.length, 4); // finished: no more strings by accident
-  instrument.remove(instrument.strings[1]);
-  assert.equal(instrument.step, 1); // a removed one is asked for again
-});
-
-test('a finished setup also hears a hand whose thumb and fingers are close together', () => {
-  const { instrument, feed } = rig({ setup: [76] });
-  Object.assign(instrument.add(line, 0), { step: 0 });
-  const events = [];
-  for (let i = 0; i < 12; i++) events.push(...feed(pinchingHand({ x: 700, y: 330 })));
-  for (let y = 330; y <= 500; y += 40) events.push(...feed(pinchingHand({ x: 700, y })));
-  assert.equal(only(events, 'pluck').length, 1);
+test('a relaxed thumb near the index finger does not silence the hand; a real pinch does', () => {
+  const play = (gap) => {
+    const { instrument, feed } = rig();
+    instrument.add(line, 0);
+    const events = [];
+    const hand = (y) => {
+      const points = pinchingHand({ x: 700, y });
+      points[4] = { x: 700 - gap, y };
+      return points;
+    };
+    for (let i = 0; i < 12; i++) events.push(...feed(hand(330)));
+    for (let y = 330; y <= 500; y += 40) events.push(...feed(hand(y)));
+    return only(events, 'pluck').length;
+  };
+  assert.equal(play(45), 1);
+  assert.equal(play(0), 0);
 });

@@ -5,13 +5,9 @@ const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const noteName = (midi) => NAMES[midi % 12] + (Math.floor(midi / 12) - 1);
 
 export const midiOf = (name) => {
-  const [, pitch, octave] = /^([A-G]#?)(\d)$/.exec(name) ?? [];
-  if (!pitch) throw new Error(`"${name}" is not a note. Write notes like E6 or Ds6.`);
+  const [, pitch, octave] = /^([A-G]#?)(\d)$/.exec(name);
   return NAMES.indexOf(pitch) + (Number(octave) + 1) * 12;
 };
-
-// 'E6,Ds6,Cs6' -> pitches. 's' may stand for '#', which has a meaning of its own in links.
-export const notesFrom = (list) => (list ?? '').split(',').filter(Boolean).map((name) => midiOf(name.trim().replace('s', '#')));
 
 export const LOWEST = midiOf('A4');
 export const HIGHEST = midiOf('A6');

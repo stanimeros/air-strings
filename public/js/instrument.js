@@ -12,11 +12,6 @@ const TOGETHER = 0.11; // distance between two pinches that start a string, of t
 const FIRM_PINCH_MS = 350;
 const FIRM_REACH = 0.35; // and how far apart the hands may be then; playing hands are further apart
 const STROKE_MS = 400; // one stroke of a hand plays one string: following through to the next one is silent
-// With a setup, a string stays where the hands stop or turn back, so the pinch can be kept for the next one.
-const SHORTEST_LOCK = 0.13; // of the stage width; more than TOGETHER
-const STILL_MS = 260;
-const STILL = 0.009; // hands moving less than this in STILL_MS have stopped
-const TURNED = 0.025; // coming back by this much means the string was finished
 const PLUCKERS = [0, 1, 2]; // thumb, index and middle finger; the rest only brush strings by accident
 
 // Speeds are pixels per second for a hand of HAND_SIZE; smaller (more distant) hands need less.
@@ -57,9 +52,8 @@ export const loudness = (speed) => Math.min(1, 0.45 + 0.55 * Math.sqrt(Math.max(
 let nextId = 1;
 
 export class Instrument {
-  // setup: the pitches of the strings to put up, in this order; empty for free drawing.
-  constructor({ width, height, setup = [] }) {
-    Object.assign(this, { width, height, setup, strings: [], drawing: null, mustClose: false });
+  constructor({ width, height }) {
+    Object.assign(this, { width, height, strings: [], drawing: null });
     this.quietUntil = 0;
   }
 
@@ -94,46 +88,16 @@ export class Instrument {
     return best;
   }
 
-  // --- setup -------------------------------------------------------------------
-
-  // Which string of the setup comes next: its index, or -1 when all are up (or there is no setup).
-  get step() {
-    return this.setup.findIndex((_, i) => !this.strings.some((string) => string.step === i));
-  }
-
-  // Where a pull has come to its end, or undefined while it is still going on.
-  finished(trail, t) {
-    const length = (p) => Math.hypot(p.bx - p.ax, p.by - p.ay) / this.width;
-    const now = trail.at(-1);
-    const longest = trail.reduce((a, b) => (length(b) > length(a) ? b : a));
-    if (length(longest) < SHORTEST_LOCK) return undefined;
-    if (length(longest) - length(now) > TURNED) return longest;
-    const recent = trail.filter((p) => p.t >= t - STILL_MS);
-    const moved = Math.max(...recent.flatMap((p) => [Math.hypot(p.ax - now.ax, p.ay - now.ay), Math.hypot(p.bx - now.bx, p.by - now.by)]));
-    return trail[0].t < t - STILL_MS && length(now) >= SHORTEST_LOCK && moved < STILL * this.width ? now : undefined;
-  }
-
-  place(end, t, events) {
-    const { step } = this;
-    this.drawing = null;
-    this.quietUntil = t + AFTER_DRAW_MS;
-    const string = this.add({ ...end, midi: this.setup[step] ?? end.midi }, t);
-    if (step >= 0) Object.assign(string, { step });
-    events.push({ type: 'string', string });
-  }
-
   // --- per frame ---------------------------------------------------------------
 
   update(hands, t) {
     const events = [];
     this.draw(hands, t, events);
-    // While a setup is being put up, moving hands stay silent.
-    if (!this.drawing && this.step < 0) for (const hand of hands) this.pluck(hand, t, events);
+    if (!this.drawing) for (const hand of hands) this.pluck(hand, t, events);
     return events;
   }
 
   draw(hands, t, events) {
-    if (this.setup.length && this.step < 0) return; // a finished setup takes no more strings
     const [a, b] = hands;
     if (this.drawing) {
       const { trail, hands: owners } = this.drawing;
@@ -143,20 +107,12 @@ export class Instrument {
         const midi = this.pitchFor(p, q, this.drawing.midi);
         Object.assign(this.drawing, { ax: p.x, ay: p.y, bx: q.x, by: q.y, midi });
         trail.push({ t, ax: p.x, ay: p.y, bx: q.x, by: q.y, midi });
-        const end = this.step >= 0 && this.finished(trail, t);
-        if (end) {
-          this.mustClose = true;
-          this.place(end, t, events);
-        }
         return;
       }
       this.finishDrawing(t, events);
       return;
     }
-    if (hands.length < 2 || !a.pinch || !b.pinch) {
-      if (hands.some((hand) => hand.seen && !hand.pinch)) this.mustClose = false;
-      return;
-    }
+    if (hands.length < 2 || !a.pinch || !b.pinch) return;
     this.quietUntil = Math.max(this.quietUntil, t + 150);
     if (!a.seen || !b.seen) return;
     const p = a.pinchPoint;
@@ -165,8 +121,6 @@ export class Instrument {
     // level pinches held for a little while count as well.
     const apart = Math.hypot(p.x - q.x, p.y - q.y) / this.width;
     const firm = [a, b].every((hand) => hand.tightSince !== null && t - hand.tightSince > FIRM_PINCH_MS);
-    if (apart <= TOGETHER) this.mustClose = false;
-    if (this.mustClose) return;
     if (apart > TOGETHER && !(firm && apart < FIRM_REACH && Math.abs(p.y - q.y) < 0.3 * Math.abs(p.x - q.x))) return;
     this.drawing = { hands: [a, b], trail: [], since: t, midi: this.pitchFor(p, q), ax: p.x, ay: p.y, bx: q.x, by: q.y };
   }
@@ -177,18 +131,17 @@ export class Instrument {
     this.quietUntil = t + AFTER_DRAW_MS;
     const end = trail.findLast((p) => p.t <= t - RELEASE_REWIND_MS) ?? trail[0];
     if (!end || Math.hypot(end.bx - end.ax, end.by - end.ay) < this.width * 0.06) return;
-    this.place(end, t, events); // with the note that was on screen
+    events.push({ type: 'string', string: this.add(end, t) }); // with the note that was on screen
   }
 
   pitchFor(p, q, current) {
-    if (this.step >= 0) return this.setup[this.step];
     return midiForLength(Math.hypot(q.x - p.x, q.y - p.y) / this.width, current);
   }
 
   pluck(hand, t, events) {
     if (!hand.seen || t < this.quietUntil || hand.t - hand.tBefore > LOST_GAP_MS || t - hand.since < NEW_HAND_MS) return;
-    // Once a setup is up nothing can be drawn, so fingers close together are just fingers.
-    if (!this.setup.length && hand.pinch && t - hand.pinchSince > HELD_PINCH_MS) return;
+    // Only a clear pinch: a thumb resting near the index finger must not silence the hand.
+    if (hand.tightSince !== null && t - hand.tightSince > HELD_PINCH_MS) return;
     const scale = Math.min(1.4, Math.max(0.7, hand.size / HAND_SIZE));
     const seconds = (hand.t - hand.tBefore) / 1000;
     if (t - (hand.pluckedAt ?? -Infinity) < STROKE_MS) return;

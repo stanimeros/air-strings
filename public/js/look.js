@@ -114,7 +114,7 @@ export class Look {
     const labels = [];
     for (const string of instrument.strings) this.string(string, t, labels);
     if (instrument.drawing) this.drawing(instrument.drawing, t, labels);
-    else if (!instrument.setup.length || instrument.step >= 0) this.drawPinches(t);
+    else this.drawPinches(t);
     this.drawTrails(t);
     this.drawSparks(dt);
     this.stage.render(labels, DIM);
@@ -123,7 +123,7 @@ export class Look {
   string(string, t, labels) {
     const age = t - string.bornAt;
     const color = colorOf(string.midi);
-    const grow = string.step === undefined ? ease(age / 450) : 1; // in a setup it simply stays
+    const grow = ease(age / 450);
     const { ax, ay } = string;
     const bx = ax + (string.bx - ax) * grow;
     const by = ay + (string.by - ay) * grow;
