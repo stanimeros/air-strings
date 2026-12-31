@@ -4,7 +4,8 @@
 export const TIPS = [4, 8, 12, 16, 20];
 
 const KEEP_LOST_MS = 400; // a hand may vanish this long (blur, overlap) and still be the same hand
-const PINCH_ON = 0.36; // thumb-index and thumb-middle distance / hand size
+const PINCH_ON = 0.38; // thumb-index distance / hand size
+const PINCH_ON_MIDDLE = 0.5; // thumb-middle: often half hidden, so less strict
 const PINCH_OFF = 0.52;
 const PINCH_TIGHT = 0.3; // clearly deliberate
 
@@ -61,7 +62,7 @@ class Hand {
     const gaps = [dist(points[4], points[8]) / size, dist(points[4], points[12]) / size];
     // Three fingers must meet to start, but it takes both gaps opening to let go,
     // so one mistracked finger never drops the string.
-    const pinch = this.pinch ? Math.min(...gaps) < PINCH_OFF : Math.max(...gaps) < PINCH_ON;
+    const pinch = this.pinch ? Math.min(...gaps) < PINCH_OFF : gaps[0] < PINCH_ON && gaps[1] < PINCH_ON_MIDDLE;
     if (pinch && !this.pinch) this.pinchSince = t;
     this.pinch = pinch;
     this.tightSince = Math.max(...gaps) < PINCH_TIGHT ? (this.tightSince ?? t) : null;

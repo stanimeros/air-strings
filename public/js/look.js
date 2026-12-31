@@ -113,29 +113,20 @@ export class Look {
     this.last = t;
     const labels = [];
     for (const string of instrument.strings) this.string(string, t, labels);
-    if (instrument.nextSlot) this.guide(instrument.nextSlot, t, labels);
     if (instrument.drawing) this.drawing(instrument.drawing, t, labels);
-    else this.drawPinches(t);
+    else if (!instrument.setup.length || instrument.step >= 0) this.drawPinches(t);
     this.drawTrails(t);
     this.drawSparks(dt);
     this.stage.render(labels, DIM);
   }
 
-  // Where the next string of a setup goes: a faint line, brighter where the hands meet.
-  guide({ midi, ax, ay, bx, by }, t, labels) {
-    const color = colorOf(midi);
-    this.stage.ribbon([{ x: ax, y: ay }, { x: bx, y: by }], color, 0.22, 5, 5);
-    this.stage.dot((ax + bx) / 2, (ay + by) / 2, 46, color, 0.35 + 0.15 * Math.sin(t / 260), 5);
-    labels.push(this.label(midi, 46, ax + 14, ay - 14, 0.45));
-  }
-
   string(string, t, labels) {
     const age = t - string.bornAt;
     const color = colorOf(string.midi);
-    const grow = ease(age / 450);
-    // A new string grows from its left end, or glides from the fingers into its place.
-    const from = string.from ?? { ax: string.ax, ay: string.ay, bx: string.ax, by: string.ay };
-    const [ax, ay, bx, by] = ['ax', 'ay', 'bx', 'by'].map((k) => from[k] + (string[k] - from[k]) * grow);
+    const grow = string.step === undefined ? ease(age / 450) : 1; // in a setup it simply stays
+    const { ax, ay } = string;
+    const bx = ax + (string.bx - ax) * grow;
+    const by = ay + (string.by - ay) * grow;
     const vibration = this.vibrations.get(string.id);
     const since = vibration ? (t - vibration.t) / 1000 : 99;
     const energy = vibration ? vibration.a * Math.exp(-since / 0.75) : 0;

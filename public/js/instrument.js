@@ -3,7 +3,7 @@
 
 import { midiForLength } from './notes.js';
 
-const LOST_GAP_MS = 140; // after a longer tracking gap the first step is not trusted
+const LOST_GAP_MS = 220; // after a longer tracking gap the first step is not trusted
 const HELD_PINCH_MS = 150; // a pinch held this long is a drawing gesture, not a flick
 const AFTER_DRAW_MS = 500; // fingers opening after a drawing must not pluck
 const STRING_COOLDOWN_MS = 180;
@@ -12,9 +12,12 @@ const TOGETHER = 0.11; // distance between two pinches that start a string, of t
 const FIRM_PINCH_MS = 350;
 const FIRM_REACH = 0.35; // and how far apart the hands may be then; playing hands are further apart
 const STROKE_MS = 400; // one stroke of a hand plays one string: following through to the next one is silent
-const LOCK_LENGTH = 0.85; // with a setup, a string locks when pulled to this share of its length
-const LOCK_REACH = 0.1; // and its middle is this close to its place, of the stage width
-const PLUCKERS = [0, 1]; // thumb and index finger; the rest only brush strings by accident
+// With a setup, a string stays where the hands stop or turn back, so the pinch can be kept for the next one.
+const SHORTEST_LOCK = 0.13; // of the stage width; more than TOGETHER
+const STILL_MS = 260;
+const STILL = 0.009; // hands moving less than this in STILL_MS have stopped
+const TURNED = 0.025; // coming back by this much means the string was finished
+const PLUCKERS = [0, 1, 2]; // thumb, index and middle finger; the rest only brush strings by accident
 
 // Speeds are pixels per second for a hand of HAND_SIZE; smaller (more distant) hands need less.
 const HAND_SIZE = 215;
@@ -54,9 +57,9 @@ export const loudness = (speed) => Math.min(1, 0.45 + 0.55 * Math.sqrt(Math.max(
 let nextId = 1;
 
 export class Instrument {
-  // slots: the strings of a setup in stage pixels, drawn in this order; empty for free drawing.
-  constructor({ width, height, slots = [] }) {
-    Object.assign(this, { width, height, slots, strings: [], drawing: null, mustClose: false });
+  // setup: the pitches of the strings to put up, in this order; empty for free drawing.
+  constructor({ width, height, setup = [] }) {
+    Object.assign(this, { width, height, setup, strings: [], drawing: null, mustClose: false });
     this.quietUntil = 0;
   }
 
@@ -93,26 +96,30 @@ export class Instrument {
 
   // --- setup -------------------------------------------------------------------
 
-  // The place of the next string of the setup, or undefined.
-  get nextSlot() {
-    return this.slots.find((slot) => !this.strings.some((string) => string.slot === slot));
+  // Which string of the setup comes next: its index, or -1 when all are up (or there is no setup).
+  get step() {
+    return this.setup.findIndex((_, i) => !this.strings.some((string) => string.step === i));
   }
 
-  lock(t, events) {
-    const slot = this.nextSlot;
-    const { ax, ay, bx, by } = this.drawing;
+  // Where a pull has come to its end, or undefined while it is still going on.
+  finished(trail, t) {
+    const length = (p) => Math.hypot(p.bx - p.ax, p.by - p.ay) / this.width;
+    const now = trail.at(-1);
+    const longest = trail.reduce((a, b) => (length(b) > length(a) ? b : a));
+    if (length(longest) < SHORTEST_LOCK) return undefined;
+    if (length(longest) - length(now) > TURNED) return longest;
+    const recent = trail.filter((p) => p.t >= t - STILL_MS);
+    const moved = Math.max(...recent.flatMap((p) => [Math.hypot(p.ax - now.ax, p.ay - now.ay), Math.hypot(p.bx - now.bx, p.by - now.by)]));
+    return trail[0].t < t - STILL_MS && length(now) >= SHORTEST_LOCK && moved < STILL * this.width ? now : undefined;
+  }
+
+  place(end, t, events) {
+    const { step } = this;
     this.drawing = null;
-    this.mustClose = true;
     this.quietUntil = t + AFTER_DRAW_MS;
-    const string = Object.assign(this.add(slot, t), { slot, from: ax < bx ? { ax, ay, bx, by } : { ax: bx, ay: by, bx: ax, by: ay } });
+    const string = this.add({ ...end, midi: this.setup[step] ?? end.midi }, t);
+    if (step >= 0) Object.assign(string, { step });
     events.push({ type: 'string', string });
-  }
-
-  // Pulled far enough for the next string; `near`: also in its place.
-  fits({ ax, ay, bx, by }, near) {
-    const slot = this.nextSlot;
-    if (Math.hypot(bx - ax, by - ay) < LOCK_LENGTH * (slot.bx - slot.ax)) return false;
-    return !near || Math.hypot((ax + bx - slot.ax - slot.bx) / 2, (ay + by) / 2 - slot.ay) < this.width * LOCK_REACH;
   }
 
   // --- per frame ---------------------------------------------------------------
@@ -121,11 +128,12 @@ export class Instrument {
     const events = [];
     this.draw(hands, t, events);
     // While a setup is being put up, moving hands stay silent.
-    if (!this.drawing && !this.nextSlot) for (const hand of hands) this.pluck(hand, t, events);
+    if (!this.drawing && this.step < 0) for (const hand of hands) this.pluck(hand, t, events);
     return events;
   }
 
   draw(hands, t, events) {
+    if (this.setup.length && this.step < 0) return; // a finished setup takes no more strings
     const [a, b] = hands;
     if (this.drawing) {
       const { trail, hands: owners } = this.drawing;
@@ -134,8 +142,12 @@ export class Instrument {
         const [p, q] = owners.map((hand) => hand.pinchPoint);
         const midi = this.pitchFor(p, q, this.drawing.midi);
         Object.assign(this.drawing, { ax: p.x, ay: p.y, bx: q.x, by: q.y, midi });
-        if (this.nextSlot && this.fits(this.drawing, true)) return this.lock(t, events);
         trail.push({ t, ax: p.x, ay: p.y, bx: q.x, by: q.y, midi });
+        const end = this.step >= 0 && this.finished(trail, t);
+        if (end) {
+          this.mustClose = true;
+          this.place(end, t, events);
+        }
         return;
       }
       this.finishDrawing(t, events);
@@ -146,7 +158,7 @@ export class Instrument {
       return;
     }
     this.quietUntil = Math.max(this.quietUntil, t + 150);
-    if (!a.seen || !b.seen || (this.slots.length && !this.nextSlot)) return; // a finished setup takes no more strings
+    if (!a.seen || !b.seen) return;
     const p = a.pinchPoint;
     const q = b.pinchPoint;
     // Normally the hands start together. If the camera missed that moment, two firm,
@@ -161,22 +173,22 @@ export class Instrument {
 
   finishDrawing(t, events) {
     const { trail } = this.drawing;
-    if (this.nextSlot && trail.some((p) => this.fits(p, false))) return this.lock(t, events); // let go elsewhere: it still finds its place
     this.drawing = null;
     this.quietUntil = t + AFTER_DRAW_MS;
     const end = trail.findLast((p) => p.t <= t - RELEASE_REWIND_MS) ?? trail[0];
-    if (!end || this.nextSlot || Math.hypot(end.bx - end.ax, end.by - end.ay) < this.width * 0.06) return;
-    events.push({ type: 'string', string: this.add(end, t) }); // with the note that was on screen
+    if (!end || Math.hypot(end.bx - end.ax, end.by - end.ay) < this.width * 0.06) return;
+    this.place(end, t, events); // with the note that was on screen
   }
 
   pitchFor(p, q, current) {
-    if (this.nextSlot) return this.nextSlot.midi;
+    if (this.step >= 0) return this.setup[this.step];
     return midiForLength(Math.hypot(q.x - p.x, q.y - p.y) / this.width, current);
   }
 
   pluck(hand, t, events) {
     if (!hand.seen || t < this.quietUntil || hand.t - hand.tBefore > LOST_GAP_MS || t - hand.since < NEW_HAND_MS) return;
-    if (hand.pinch && t - hand.pinchSince > HELD_PINCH_MS) return;
+    // Once a setup is up nothing can be drawn, so fingers close together are just fingers.
+    if (!this.setup.length && hand.pinch && t - hand.pinchSince > HELD_PINCH_MS) return;
     const scale = Math.min(1.4, Math.max(0.7, hand.size / HAND_SIZE));
     const seconds = (hand.t - hand.tBefore) / 1000;
     if (t - (hand.pluckedAt ?? -Infinity) < STROKE_MS) return;

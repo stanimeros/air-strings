@@ -111,34 +111,35 @@ test('one stroke plays one string, the first on its way, even when it follows th
   assert.deepEqual(only(events, 'pluck').map((e) => [e.string.ay, e.finger]), [[400, 1]]);
 });
 
-test('a setup: opening and closing pinched hands locks each string in its place, in order', () => {
-  const slots = [{ midi: 88, ay: 216 }, { midi: 87, ay: 362 }, { midi: 76, ay: 216, x: 1200 }].map(({ midi, ay, x = 450 }) => ({ midi, ax: x, ay, bx: x + 300, by: ay }));
-  const { instrument, feed } = rig({ slots });
+test('a setup: strings stay where pinched hands stop or turn back, with the listed notes', () => {
+  const setup = [88, 87, 88, 76];
+  const { instrument, feed } = rig({ setup });
   const events = [];
-  const hands = (slot, half, off = 0) => {
-    const x = (slot.ax + slot.bx) / 2 + off;
-    events.push(...feed(pinchingHand({ x: x - half, y: slot.ay + 25 }), pinchingHand({ x: x + half, y: slot.ay + 25 })));
-  };
-  for (const slot of slots) {
-    for (let i = 0; i < 8; i++) hands(slot, 50); // closed, still pinching
-    for (let half = 50; half <= 170; half += 10) hands(slot, half);
-    for (let i = 0; i < 20; i++) hands(slot, 170); // held open: no second string
-    for (let half = 170; half >= 50; half -= 20) hands(slot, half);
-  }
-  assert.deepEqual(only(events, 'string').map(({ string: s }) => [s.midi, s.ax, s.ay]), slots.map((s) => [s.midi, s.ax, s.ay]));
+  const hands = (x, y, half, hand = pinchingHand) => events.push(...feed(hand({ x: x - half, y }), hand({ x: x + half, y: y + 12 })));
+  const spots = [[430, 200, 150], [400, 330, 190], [470, 600, 170], [1300, 240, 260]];
+  let [x, y] = spots[0];
+  spots.forEach(([nx, ny, half], n) => {
+    for (let i = 1; i <= 16; i++) hands(x + ((nx - x) * i) / 16, y + ((ny - y) * i) / 16, 60);
+    [x, y] = [nx, ny];
+    for (let h = 60; h <= half; h += 10) hands(x, y, h);
+    if (n % 2) for (let i = 0; i < 25; i++) hands(x, y, half); // stop there, or turn back at once
+    for (let h = half; h >= 60; h -= 15) hands(x, y, h);
+  });
+  const placed = only(events, 'string').map(({ string }) => string);
+  assert.deepEqual(placed.map((s) => s.midi), setup);
+  placed.forEach((s, i) => assert.ok(Math.abs(s.bx - s.ax - spots[i][2] * 2) < 45 && Math.abs(s.ay - spots[i][1]) < 15, JSON.stringify(s)));
   assert.equal(only(events, 'pluck').length, 0);
-  assert.equal(instrument.nextSlot, undefined);
-  for (let half = 50; half <= 200; half += 10) hands(slots[0], half);
-  assert.equal(instrument.strings.length, 3); // finished: no more strings by accident
+  for (let h = 60; h <= 200; h += 10) hands(900, 800, h);
+  assert.equal(instrument.strings.length, 4); // finished: no more strings by accident
   instrument.remove(instrument.strings[1]);
-  assert.equal(instrument.nextSlot, slots[1]); // a removed one is asked for again
+  assert.equal(instrument.step, 1); // a removed one is asked for again
 });
 
-test('a setup string let go somewhere else still finds its place', () => {
-  const slot = { midi: 88, ax: 450, ay: 216, bx: 750, by: 216 };
-  const { instrument, feed } = rig({ slots: [slot] });
-  for (let half = 40; half <= 180; half += 10) feed(pinchingHand({ x: 1300 - half, y: 700 }), pinchingHand({ x: 1300 + half, y: 700 }));
-  assert.equal(instrument.strings.length, 0);
-  for (let i = 0; i < 4; i++) feed(openHand({ x: 1100, y: 700 }), openHand({ x: 1500, y: 700 }));
-  assert.deepEqual(instrument.strings.map((s) => [s.ax, s.ay]), [[450, 216]]);
+test('a finished setup also hears a hand whose thumb and fingers are close together', () => {
+  const { instrument, feed } = rig({ setup: [76] });
+  Object.assign(instrument.add(line, 0), { step: 0 });
+  const events = [];
+  for (let i = 0; i < 12; i++) events.push(...feed(pinchingHand({ x: 700, y: 330 })));
+  for (let y = 330; y <= 500; y += 40) events.push(...feed(pinchingHand({ x: 700, y })));
+  assert.equal(only(events, 'pluck').length, 1);
 });

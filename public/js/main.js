@@ -4,7 +4,7 @@ import { Piano } from './audio.js';
 import { HandTracker } from './hands.js';
 import { Instrument } from './instrument.js';
 import { Look } from './look.js';
-import { slotsFor } from './notes.js';
+import { notesFrom } from './notes.js';
 import { Stage } from './gl.js';
 
 const $ = (id) => document.getElementById(id);
@@ -16,17 +16,16 @@ const BUILT_IN = /facetime|macbook|built-in|integrated/i;
 const stage = new Stage($('stage'));
 const look = new Look(stage);
 
-// ?left=E6,Ds6&right=E5,Ds5 asks for these strings, one after the other.
+// ?notes=E6,Ds6,Cs6 puts up these strings, one after the other.
 const setup = () => {
-  const query = new URLSearchParams(location.search);
   try {
-    return slotsFor(query.get('left'), query.get('right')).map(({ midi, y, a, b }) => ({ midi, ax: a * WIDTH, ay: y * HEIGHT, bx: b * WIDTH, by: y * HEIGHT }));
+    return notesFrom(new URLSearchParams(location.search).get('notes'));
   } catch (error) {
     problem(error.message);
     return [];
   }
 };
-const instrument = new Instrument({ width: WIDTH, height: HEIGHT, slots: setup() });
+const instrument = new Instrument({ width: WIDTH, height: HEIGHT, setup: setup() });
 const tracker = new HandTracker(WIDTH);
 const video = Object.assign(document.createElement('video'), { muted: true, playsInline: true });
 

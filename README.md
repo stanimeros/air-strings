@@ -18,21 +18,20 @@ Press **Start** and allow the camera. After the install it works offline.
 
 - **Draw**: bring both hands together, pinch thumb, index and middle finger of each, pull apart, let go.
   The note is shown while you pull: longer is lower, from A6 down to A4. Every semitone is the same distance.
-- **Pluck**: flick a thumb or index finger across a string. Faster is louder.
+- **Pluck**: flick a thumb, index or middle finger across a string. Faster is louder.
   One stroke plays one string, so following through onto the next is silent.
 - **Remove**: `Z` the last string, `Backspace` all of them, or click one.
 
 ### Setup
 
-Name the strings you need in the link, top to bottom for each side (`s` is a sharp):
+Name the notes you need in the link, in the order you will put them up (`s` is a sharp):
 
 ```
-http://localhost:5177/?left=E6,Ds6,Cs6,A5&right=E5,Ds5,Cs5,Gs5
+http://localhost:5177/?notes=E6,Ds6,Cs6,A5,E5,Ds5,Cs5,Gs5
 ```
 
-A faint line shows where the next string goes, the left column first. Pinch with both hands, pull apart, and it locks
-into place with the right note. Keep pinching, close and open your hands again for the next one. Plucks sound once all
-strings are up.
+Each string you pull gets the next note, whatever its length, and stays where your hands stop. Keep pinching, close your
+hands and pull the next one. Plucks sound once all strings are up.
 
 `C` switches the camera. The key bar disappears when the mouse rests.
 
