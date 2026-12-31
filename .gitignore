@@ -1,0 +1,7 @@
+node_modules/
+recordings/
+*.mp4
+*.webm
+*.mjpeg
+*.wav
+.DS_Store

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Air Strings</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/js/main.js"></script>
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+
+    <!-- Everything below is page chrome: it is never part of the recorded canvas. -->
+    <section id="intro">
+      <h1>Air Strings</h1>
+      <p>Pinch the air, pull a string of light, play it.</p>
+      <button id="start" disabled>Loading…</button>
+      <p id="problem" role="alert"></p>
+    </section>
+
+    <div id="countdown"></div>
+    <div id="notice" role="status"></div>
+    <div id="recording">REC <span></span></div>
+    <pre id="stats"></pre>
+    <footer id="bar"><span id="state"></span><span id="keys"></span></footer>
+  </body>
+</html>
